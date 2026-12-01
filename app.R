@@ -351,9 +351,9 @@ server <- function(input, output, session) {
   get_est <- reactive({
     res <- results()
     req(res)
-    ind <- which(all_traits() %in% input$traits)
-    est <- as.data.frame(res$est[ind, , drop = FALSE])
-    est <- cbind(input$traits, est)
+    tr <- intersect(input$traits, rownames(res$est))
+    est <- as.data.frame(res$est[tr, , drop = FALSE])
+    est <- cbind(tr, est)
     colnames(est) <- c("Traits", colnames(res$est))
     est
   })
@@ -361,13 +361,13 @@ server <- function(input, output, session) {
   get_sd <- reactive({
     res <- results()
     req(res)
-    ind <- which(all_traits() %in% input$traits)
+    tr <- intersect(input$traits, rownames(res$est))
     sd <- matrix(sapply(seq_len(dim(res$cov)[3]), function(i) {
-      cov <- matrix(res$cov[ind, ind, i, drop = FALSE],
-                    nrow = length(ind), ncol = length(ind))
+      cov <- matrix(res$cov[tr, tr, i, drop = FALSE],
+                    nrow = length(tr), ncol = length(tr))
       sqrt(diag(cov))
-    }), nrow = length(input$traits), ncol = ncol(res$est))
-    sd <- cbind(input$traits, as.data.frame(sd))
+    }), nrow = length(tr), ncol = ncol(res$est))
+    sd <- cbind(tr, as.data.frame(sd))
     colnames(sd) <- c("Traits", colnames(res$est))
     sd
   })
@@ -375,9 +375,9 @@ server <- function(input, output, session) {
   get_cov <- reactive({
     res <- results()
     req(res)
-    ind <- which(all_traits() %in% input$traits)
+    tr <- intersect(input$traits, rownames(res$est))
     cov <- list()
-    for (i in 1:dim(res$cov)[3]) cov[[i]] <- res$cov[ind,ind,i]
+    for (i in 1:dim(res$cov)[3]) cov[[i]] <- matrix(res$cov[tr, tr, i], length(tr), length(tr), dimnames = list(tr, tr))
     names(cov) <- attributes(res$cov)$dimnames[[3]]
     cov
   })
