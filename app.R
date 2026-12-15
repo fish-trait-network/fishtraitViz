@@ -11,6 +11,35 @@ addResourcePath(
   directoryPath = "www"
 )
 
+cache_dir <- file.path(getwd(), "cache")
+dir.create(cache_dir, showWarnings = FALSE, recursive = TRUE)
+if (file.access(cache_dir, 2) != 0) cache_dir <- file.path(tempdir(), "cache")
+options(fishtraitR.cache = TRUE,
+        fishtraitR.cache_dir = cache_dir)
+
+.versions <- new.env()
+
+get_versions <- function(max_age = 3600) {
+  if (is.null(.versions$tab) ||
+      difftime(Sys.time(), .versions$time, units = "secs") > max_age) {
+    tab <- tryCatch(fishtraitR::list_trait_versions(), error = function(e) NULL)
+    ## keep old version if any problem
+    if (!is.null(tab)) {   
+      .versions$tab  <- tab
+      .versions$time <- Sys.time()
+    }
+  }
+  .versions$tab
+}
+
+version_choices <- function() {
+  tab <- get_versions()
+  if (is.null(tab)) return(c("0.0.1.9000 (fallback)" = "23590966"))
+  lab <- paste0(tab$version, " (", tab$publication_date, ")")
+  lab[1] <- paste(lab[1], "- latest")
+  stats::setNames(tab$record_id, lab)         
+}
+
 
 ## ui -----------------------------------------------------------
 ui <- page_sidebar(
@@ -70,12 +99,7 @@ ui <- page_sidebar(
 
     p("By default the latest version of the fishtrait database is used, but you can also select an older version."),
 
-    selectInput("record_id",
-                label = "Select database",
-                choices = c("latest","..."), ## TODO: show all versions
-                selected = "latest")
-
-    ## TODO: make sure that latest version is used (caching on server)
+    selectInput("record_id", "Select database", choices = NULL) ## TODO: caching on server
 
   ),
 
@@ -211,22 +235,57 @@ ui <- page_sidebar(
     ),
 
 
-
     nav_panel(
       "Information",
-
       br(),
 
-      h3("Information"),
+      h3("About"),
+      p("fishtraitViz lets you explore imputed life-history traits, with their ",
+        "uncertainty, for about 35,000 fish taxa. The estimates come from the ",
+        a("fish-trait-network", href = "https://github.com/fish-trait-network",
+          target = "_blank"), ", which has three stages:"),
+      tags$ol(
+        tags$li(strong("Compilation:"), " collecting and harmonising life-history ",
+                "measurements and related records (e.g., stock-recruitment data)."),
+        tags$li(strong("Imputation:"), " phylogenetic trait imputation with ",
+                "phylogenetic structural equation models (",
+                a("phylosem", href = "https://github.com/James-Thorson-NOAA/phylosem",
+                  target = "_blank"),
+                "), sharing information among related taxa and correlated traits."),
+        tags$li(strong("Distribution:"), " publishing versioned releases of the ",
+                "estimates on Zenodo and providing access through the ",
+                a("fishtraitR", href = "https://github.com/fish-trait-network/fishtraitR",
+                  target = "_blank"), " R package and this app.")
+      ),
 
-      br(),
+      h3("How to read the estimates"),
+      p("Each trait is given as a predicted value with predictive uncertainty. ",
+        "Many traits are on a transformed scale, e.g., log(natural_mortality); ",
+        "back-transform them (e.g., exp()) to get natural units. Pairwise plots ",
+        "show the predicted covariance between traits. For taxa with few or no ",
+        "observations the estimates rely mainly on relatives and correlated traits, ",
+        "so their uncertainty is larger."),
 
-      p("Information to database, methods, reference to paper, link to fish-trait-network, to R code, to shiny code,  ..."),
+      h3("Database versions"),
+      p("The database is updated regularly. Each release is archived on Zenodo with ",
+        "its own DOI and can be selected in the sidebar. By default the app uses ",
+        "the latest release. Please cite the version you used."),
 
-      p("For more information on the fishtraitR package, see the ",
-        a("github page",
-          href = "https://github.com/fish-trait-network/fishtraitR",
-          target = "_blank"),".")
+      h3("How to cite"),
+      p("Paper: Thorson et al. (in prep). The blind man and the elephantfish: ",
+        " A collaborative framework estimates bioenergetics and consumption rates ",
+        "for all fishes. Fish and Fisheries."),
+      p("Data: ", uiOutput("version_citation", inline = TRUE)),
+
+      h3("Use the data in R"),
+      p("All estimates, including the full covariance matrices, are available ",
+        "through the fishtraitR package:"),
+      tags$pre("pak::pak(\"fish-trait-network/fishtraitR\")\nlibrary(fishtraitR)\ntraits <- get_traits(\"Gadus morhua\")"),
+
+      h3("Source code and contact"),
+      p("App code: ", a("fishtraitViz on GitHub", href = "[repo URL]", target = "_blank"),
+        ". Report problems or suggest features via GitHub issues. ")
+      # TODO: contact, funding, acknowledgements
     )
 
   )
@@ -237,21 +296,34 @@ ui <- page_sidebar(
 server <- function(input, output, session) {
 
   ## record ID
-  record_id <- reactive({
-    input$record_id
-  })
-
+  observe({
+    ch <- version_choices()
+    updateSelectInput(session, "record_id", choices = ch, selected = ch[1])
+  })  
+  
   ## get database
   dataset <- reactive({
-    rec <- record_id()
+    rec <- input$record_id
     req(rec)
-    path <- tryCatch({
-      download_traits(input$record_id)
-    }, error = function(x) {
-      return(NULL)
+    withProgress(message = "Loading trait database", value = 0, {
+      incProgress(0.2, detail = paste("Downloading Zenodo record", rec,
+                                      "(first time only, may take a minute)"))
+      ds <- tryCatch(
+        fishtraitR:::get_dataset(record_id = rec, quiet = TRUE),
+        error = function(e) {
+          showNotification(
+            paste("Could not load database version", rec, ":", conditionMessage(e)),
+            type = "error", duration = NULL)
+          NULL          
+        })
+      incProgress(0.8)
     })
-    fishtraitR:::get_dataset(record_id = rec)
+    req(ds)
+    ds
   })
+  
+      
+      
 
 
   ## taxa selector ----------------------------------------------------------
@@ -285,8 +357,8 @@ server <- function(input, output, session) {
   ## traits selector --------------------------------------------------
 
   all_traits <- reactive({
-    req(record_id())
-    sort(unique(fishtraitR:::get_trait_names(record_id())))
+    req(input$record_id)
+    sort(unique(fishtraitR:::get_trait_names(input$record_id)))
   })
 
   observe({
@@ -345,7 +417,7 @@ server <- function(input, output, session) {
   ## get results -------------------------------------------------------
   results <- reactive({
     req(dataset(), input$taxa, input$traits)
-    get_traits(input$taxa, record_id())
+    get_traits(input$taxa, input$record_id)
   })
 
   get_est <- reactive({
@@ -514,6 +586,16 @@ server <- function(input, output, session) {
       setwd(old_wd)
     }
   )
+
+  output$version_citation <- renderUI({
+    tab <- get_versions()
+    row <- tab[tab$record_id == input$record_id,]
+    req(nrow(row) == 1)
+    tagList("fish-trait-network (", substr(row$publication_date, 1, 4),
+            "). Imputed fish traits, version ", row$version, ". Zenodo. ",
+            a(paste0("https://doi.org/", row$doi),
+              href = paste0("https://doi.org/", row$doi), target = "_blank"))
+  })  
 
 }
 

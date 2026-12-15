@@ -1,7 +1,7 @@
 Package: fishtraitViz
 Title: Visualize fish traits
-Version: 0.0.1
-Date: 2026-11-25
+Version: 0.0.2
+Date: 2026-12-15
 Authors@R:
     c(person(c("Tobias", "K."), "Mildenberger",
              role = c("aut", "cre"),
@@ -22,5 +22,5 @@ Imports:
     bslib,
     reshape2
 Remotes:
-    tokami/fishtraitR@some_dots,
-    tokami/phylosem@legend_opts
+    tokami/fishtraitR@list_versions,
+    James-Thorson-NOAA/phylosem@dev
