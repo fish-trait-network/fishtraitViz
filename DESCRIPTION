@@ -22,7 +22,6 @@ Imports:
     bslib,
     reshape2,
     fishtraitR,
-    phylosem
+    viridisLite
 Remotes:
-    fish-trait-network/fishtraitR,
-    James-Thorson-NOAA/phylosem@dev
+    fish-trait-network/fishtraitR

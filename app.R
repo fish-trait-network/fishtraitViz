@@ -1,10 +1,12 @@
 
 ## packages -----------------------------------------------------
 library(shiny)
-library(fishtraitR)  ## needs phylosem@dev
-library(phylosem)
+library(fishtraitR)
 library(reshape2)
 library(bslib)
+
+## trait distribution plots (copy of phylosem's plot method, see file)
+source("plot_traits.R", local = TRUE)
 
 ## for metadata table
 addResourcePath(
@@ -502,9 +504,9 @@ server <- function(input, output, session) {
     par(mfrow = c(n_rows, n_cols), mar = c(5,5,3,2), oma = c(0,0,0,0),
         cex.axis = 1.3, cex.lab = 1.4, cex.main = 1.4, lwd = 1.5)
     for (i in 1:ntraits) {
-      fishtraitR:::plot.get_traits(res, variables = input$traits[i],
-                                   plot_legend = as.logical(i == 1),
-                                   legend_cex = 1.5)
+      plot_traits(res, variables = input$traits[i],
+                  plot_legend = as.logical(i == 1),
+                  legend_cex = 1.5)
     }
 
   }, height = function() {
@@ -536,9 +538,9 @@ server <- function(input, output, session) {
     par(mfrow = c(n_rows, n_cols), mar = c(5,5,3,2), oma = c(0,0,0,0),
         cex.axis = 1.3, cex.lab = 1.4, cex.main = 1.4, lwd = 1.5)
     for (i in 1:ncombs) {
-      fishtraitR:::plot.get_traits(res, variables = as.character(combs[i,]),
-                                   plot_legend = as.logical(i == 1),
-                                   legend_cex = 1.5)
+      plot_traits(res, variables = as.character(combs[i,]),
+                  plot_legend = as.logical(i == 1),
+                  legend_cex = 1.5)
     }
 
   }, height = function() {
