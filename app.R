@@ -2,6 +2,7 @@
 ## packages -----------------------------------------------------
 library(shiny)
 library(fishtraitR)  ## needs phylosem@dev
+library(phylosem)
 library(reshape2)
 library(bslib)
 
@@ -24,7 +25,7 @@ get_versions <- function(max_age = 3600) {
       difftime(Sys.time(), .versions$time, units = "secs") > max_age) {
     tab <- tryCatch(fishtraitR::list_trait_versions(), error = function(e) NULL)
     ## keep old version if any problem
-    if (!is.null(tab)) {   
+    if (!is.null(tab)) {
       .versions$tab  <- tab
       .versions$time <- Sys.time()
     }
@@ -37,7 +38,7 @@ version_choices <- function() {
   if (is.null(tab)) return(c("0.0.1.9000 (fallback)" = "23590966"))
   lab <- paste0(tab$version, " (", tab$publication_date, ")")
   lab[1] <- paste(lab[1], "- latest")
-  stats::setNames(tab$record_id, lab)         
+  stats::setNames(tab$record_id, lab)
 }
 
 
@@ -299,8 +300,8 @@ server <- function(input, output, session) {
   observe({
     ch <- version_choices()
     updateSelectInput(session, "record_id", choices = ch, selected = ch[1])
-  })  
-  
+  })
+
   ## get database
   dataset <- reactive({
     rec <- input$record_id
@@ -314,16 +315,16 @@ server <- function(input, output, session) {
           showNotification(
             paste("Could not load database version", rec, ":", conditionMessage(e)),
             type = "error", duration = NULL)
-          NULL          
+          NULL
         })
       incProgress(0.8)
     })
     req(ds)
     ds
   })
-  
-      
-      
+
+
+
 
 
   ## taxa selector ----------------------------------------------------------
@@ -595,7 +596,7 @@ server <- function(input, output, session) {
             "). Imputed fish traits, version ", row$version, ". Zenodo. ",
             a(paste0("https://doi.org/", row$doi),
               href = paste0("https://doi.org/", row$doi), target = "_blank"))
-  })  
+  })
 
 }
 
