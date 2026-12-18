@@ -115,7 +115,7 @@ ui <- page_sidebar(
 
       h3("Estimates"),
 
-      p("Explore the predicted mean values of selected traits across selected taxa. Traits are shown in rows and taxa in columns. Values are rounded to three significant figures. The shown values can be downloaded as a csv file in the 'DOWNLOAD' tab."),
+      p("Explore the predicted mean values of selected traits across selected taxa. Traits are shown in rows and taxa in columns. Values are rounded to three decimal places. The shown values can be downloaded as a csv file in the 'DOWNLOAD' tab."),
 
       div(style = "display: flex; justify-content: center;",
           tableOutput("est_table"))
@@ -128,7 +128,7 @@ ui <- page_sidebar(
 
       h3("Standard deviations"),
 
-      p("Explore the predicted standard deviations of selected traits across selected taxa. Traits are shown in rows and taxa in columns. Values are rounded to three significant figures. The shown values can be downloaded as a csv file in the 'DOWNLOAD' tab."),
+      p("Explore the predicted standard deviations of selected traits across selected taxa. Traits are shown in rows and taxa in columns. Values are rounded to three decimal places. The shown values can be downloaded as a csv file in the 'DOWNLOAD' tab."),
 
       div(style = "display: flex; justify-content: center;",
           tableOutput("sd_table"))
@@ -467,7 +467,7 @@ server <- function(input, output, session) {
                   "Please select at least one taxa to display estimates."))
 
     est <- get_est()
-    est[-1] <- lapply(est[-1], signif, digits = 2)
+    est[-1] <- lapply(est[-1], round, digits = 3)
     est
   })
 
@@ -482,7 +482,7 @@ server <- function(input, output, session) {
                   "Please select at least one taxa to display SDs."))
 
     sd <- get_sd()
-    sd[-1] <- lapply(sd[-1], signif, digits = 2)
+    sd[-1] <- lapply(sd[-1], round, digits = 3)
     sd
   })
 
