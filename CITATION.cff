@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use this app, please cite it as below."
+title: "fishtraitViz: Visualize fish traits"
+type: software
+authors:
+  - family-names: Mildenberger
+    given-names: Tobias K.
+    orcid: "https://orcid.org/0000-0002-6631-7524"
+  - family-names: Thorson
+    given-names: James T.
+    orcid: "https://orcid.org/0000-0001-7415-1010"
+version: 0.0.3
+date-released: "2026-12-23"
+license: GPL-3.0-only
+repository-code: "https://github.com/fish-trait-network/fishtraitViz"

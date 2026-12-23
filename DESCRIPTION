@@ -1,6 +1,6 @@
 Package: fishtraitViz
 Title: Visualize fish traits
-Version: 0.0.3
+Version: 0.0.4
 Date: 2026-12-23
 Authors@R:
     c(person(c("Tobias", "K."), "Mildenberger",
@@ -8,7 +8,7 @@ Authors@R:
              email = "tobm@dtu.dk",
              comment = c(ORCID = "0000-0002-6631-7524")),
       person(c("James", "T."), "Thorson",
-             role = c("aut", "cre"),
+             role = "aut",
              email = "James.Thorson@noaa.gov",
              comment = c(ORCID = "0000-0001-7415-1010")))
 Maintainer: Tobias Mildenberger <tobm@dtu.dk>

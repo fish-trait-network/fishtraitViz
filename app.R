@@ -68,6 +68,24 @@ calc_derived <- function(traits) {
   )
 }
 
+## Same as fishtraitR::get_traits, but also correct for older database versions.
+## These store the full covariance matrix, while fishtraitR (0.0.1.9001) always
+## expects the lower triangle and returns wrong covariances with only a warning.
+load_traits <- function(taxa, record_id) {
+  raw <- fishtraitR:::get_dataset(record_id) |>
+    dplyr::filter(taxon %in% !!taxa) |>
+    dplyr::collect()
+  raw <- raw[match(taxa, raw$taxon), ]
+  p <- length(raw$mu[[1]])
+  if (!all(lengths(raw$Vlt_vz) == p^2)) {
+    return(fishtraitR::get_traits(taxa, record_id))
+  }
+  nm <- fishtraitR:::get_trait_names(record_id)
+  list(est = matrix(unlist(raw$mu), nrow = p, dimnames = list(nm, taxa)),
+       cov = array(unlist(raw$Vlt_vz), dim = c(p, p, length(taxa)),
+                   dimnames = list(nm, nm, taxa)))
+}
+
 ## Format numbers with 3 significant digits, e.g. 0.300, 12.1, 4,670
 format_signif3 <- function(x) {
   x <- signif(x, 3)
@@ -75,6 +93,15 @@ format_signif3 <- function(x) {
   mapply(function(xi, di) formatC(xi, format = "f", digits = di, big.mark = ","),
          x, digits)
 }
+
+## Citation of the app, with version and year from DESCRIPTION
+app_url <- "https://github.com/fish-trait-network/fishtraitViz"
+app_citation <- local({
+  desc <- read.dcf("DESCRIPTION", fields = c("Version", "Date"))
+  paste0("Mildenberger, T. K. and Thorson, J. T. (",
+         substr(desc[1, "Date"], 1, 4), "). fishtraitViz: Visualize fish ",
+         "traits. Version ", desc[1, "Version"], ". ")
+})
 
 ## Version, year and link of a database version. Falls back to the Zenodo record
 ## if the list of versions is not available.
@@ -133,7 +160,9 @@ readme_text <- function(taxa, version) {
     "fishes. Fish and Fisheries.",
     "",
     paste0("Data: fish-trait-network (", version$year, "). Imputed fish traits, ",
-           "version ", version$version, ". Zenodo. ", version$url))
+           "version ", version$version, ". Zenodo. ", version$url),
+    "",
+    paste0("App: ", app_citation, app_url))
 }
 
 ## Example selection when the app opens
@@ -144,8 +173,9 @@ example_traits <- c("log(age_maturity)", "log(length_infinity)",
 ## Links to a selection --------------------------------------------
 ## ?species=Gadus%20morhua,Clupea%20harengus&traits=age_maturity,phi
 
-## Trait names without log(), for shorter links
-short_trait <- function(x) sub("^log\\((.*)\\)$", "\\1", x)
+## Trait names without log(), for shorter links. Some traits are called log_x
+## instead of log(x) in older database versions.
+short_trait <- function(x) sub("^log\\((.*)\\)$|^log_(.*)$", "\\1\\2", x)
 
 ## Values of a link parameter: NULL if missing, otherwise character vector
 link_values <- function(query, name) {
@@ -187,11 +217,26 @@ copy_link_js <- "
   }
 "
 
+## Ocean theme: navy title bar, blue as in the plots, teal highlights
+app_theme <- bs_theme(
+  version = 5,
+  preset = "shiny",
+  primary = "#0072B2",
+  info = "#13A89E",
+  "navbar-bg" = "#0B2545",
+  "bslib-sidebar-bg" = "#F1F6FA",
+  "link-hover-color" = "#0E7F78"
+) |>
+  bs_add_rules("
+    body.bslib-page-sidebar > .navbar { border-bottom: 4px solid $info; }
+    .nav-tabs .nav-link:hover:not(.active) { color: $link-hover-color; }
+  ")
+
 
 ## ui -----------------------------------------------------------
 ui <- page_sidebar(
 
-  theme = bs_theme(bootswatch = "sandstone"),  ## themes: https://bootswatch.com/
+  theme = app_theme,
 
   title = "fishtraitViz",
 
@@ -219,6 +264,7 @@ ui <- page_sidebar(
 
   sidebar = sidebar(
     width = 400,
+    gap = "0.75rem",
 
     h4("Taxa"),
 
@@ -238,13 +284,13 @@ ui <- page_sidebar(
       )
     ),
 
-    actionButton("remove_all_taxa", "Remove all taxa"),
+    actionButton("remove_all_taxa", "Remove all taxa", class = "btn-sm"),
 
-    br(),
+    br(), br(),
 
-    h4("Traits"),
+    h4("Traits", class = "mt-4"),
 
-    p("Choose the traits to show in the table and plots. The available traits can differ between database versions. Units and descriptions are in the 'METADATA' tab."),
+    p("Choose the traits to show in the table and plots. The available traits can differ between database versions. Units and descriptions are in the 'Metadata' tab."),
 
     selectizeInput(
       inputId = "traits",
@@ -259,12 +305,15 @@ ui <- page_sidebar(
       )
     ),
 
-    actionButton("select_all_traits", "Select all traits"),
-    actionButton("remove_all_traits", "Remove all traits"),
+    div(style = "display: flex; gap: 0.5rem;",
+        actionButton("select_all_traits", "Select all traits",
+                     class = "btn-sm flex-fill"),
+        actionButton("remove_all_traits", "Remove all traits",
+                     class = "btn-sm flex-fill")),
 
-    br(),
+    br(), br(),
 
-    h4("Database version"),
+    h4("Database version", class = "mt-4"),
 
     p("By default the latest version of the fishtrait database is used, but you can also select an older version."),
 
@@ -295,6 +344,8 @@ ui <- page_sidebar(
         width = "100%"
       ),
 
+      br(),
+
       ## scrolls sideways if the table is wider than the window
       div(style = "overflow-x: auto;",
           div(style = "width: max-content; margin: 0 auto;",
@@ -308,7 +359,7 @@ ui <- page_sidebar(
 
       h3("Univariate plots"),
 
-      p("Explore the distribution of each traits visually, and optionally compare distributions across different taxa."),
+      p("Explore the distribution of each trait visually, and optionally compare distributions across different taxa."),
 
       ## selectizeInput(
       ##   inputId = "traits_uni",
@@ -336,7 +387,7 @@ ui <- page_sidebar(
 
       h3("Bivariate plots"),
 
-      p("Explore the covariance between two traits visually, and optionally compare covariances across different taxa. All pairwise combinations between a maximum of 4 traits can be displayed at once. The covariance matrices can be downloaded in the 'DOWNLOAD & SHARE' tab."),
+      p("Explore the covariance between two traits visually, and optionally compare covariances across different taxa. All pairwise combinations between a maximum of 4 traits can be displayed at once. The covariance matrices can be downloaded in the 'Download & share' tab."),
 
       selectizeInput(
         inputId = "traits_bi",
@@ -365,7 +416,7 @@ ui <- page_sidebar(
 
       h3("Derived quantities"),
 
-      p("Explore quantities calculated from the predicted growth coefficient, asymptotic weight, age at maturity, natural mortality and phi of each taxon. The trait selection in the sidebar does not affect them. The table shows the estimate at the predicted trait values with a 95% interval in brackets; the histograms show the samples behind the intervals. The table can be downloaded in the 'DOWNLOAD & SHARE' tab."),
+      p("Explore quantities calculated from the predicted growth coefficient, asymptotic weight, age at maturity, natural mortality and phi of each taxon. The trait selection in the sidebar does not affect them. The table shows the estimate at the predicted trait values with a 95% interval in brackets; the histograms show the samples behind the intervals. The table can be downloaded in the 'Download & share' tab."),
 
       p("Note that the intervals only reflect the uncertainty in the predicted traits, not in the life-history model used to calculate the derived quantities (e.g. its fixed slope of the maturity ogive)."),
 
@@ -399,14 +450,15 @@ ui <- page_sidebar(
         tags$li(strong("figures:"), " folder with the figures as pdf files.")
       ),
 
-      p("The csv files always include all traits, on the model scale (often log). The figures show the traits currently selected in the sidebar and in the 'BIVARIATE PLOTS' tab; the univariate and bivariate figures are left out if no traits, or fewer than two traits, are selected there."),
+      p("The csv files always include all traits, on the model scale (often log). The figures show the traits currently selected in the sidebar and in the 'Bivariate plots' tab; the univariate and bivariate figures are left out if no traits, or fewer than two traits, are selected there."),
 
       br(),
 
       conditionalPanel(
         condition = "input.taxa && input.taxa.length > 0",
         div(style = "display: flex; justify-content: center;",
-            downloadButton("download_all", label = "Download all (zip)"))
+            downloadButton("download_all", label = "Download all (zip)",
+                           class = "btn-primary"))
       ),
       conditionalPanel(
         condition = "!input.taxa || input.taxa.length == 0",
@@ -418,7 +470,7 @@ ui <- page_sidebar(
 
       h3("Share a link"),
 
-      p("Copy a link that opens the app with the current taxa and traits. It always uses the latest database version. See the 'INFORMATION' tab for how to write such links yourself."),
+      p("Copy a link that opens the app with the current taxa and traits. It always uses the latest database version. See the 'Information' tab for how to write such links yourself."),
 
       div(style = "display: flex; justify-content: center;",
           tags$button("Copy link", type = "button", class = "btn btn-default",
@@ -472,10 +524,17 @@ ui <- page_sidebar(
                   target = "_blank"), " R package and this app.")
       ),
 
+      p(strong("Authors: "),
+        a("Tobias K. Mildenberger", href = "https://orcid.org/0000-0002-6631-7524",
+          target = "_blank"),
+        " and ",
+        a("James T. Thorson", href = "https://orcid.org/0000-0001-7415-1010",
+          target = "_blank")),
+
       h3("How to read the estimates"),
       p("Each trait is given as a predicted value with predictive uncertainty. ",
         "Many traits are predicted on the log scale, e.g., log(natural_mortality). ",
-        "The table in the 'ESTIMATES' tab can show two scales:"),
+        "The table in the 'Estimates' tab can show two scales:"),
       tags$ul(
         tags$li(strong("Natural scale:"), " median with the 95% interval in ",
                 "brackets. Traits predicted on the log scale are back-transformed; ",
@@ -486,7 +545,7 @@ ui <- page_sidebar(
       ),
       p("The plots and downloads always use the model scale; back-transform log ",
         "traits with exp() to get natural units. The units are listed in the ",
-        "'METADATA' tab. Pairwise plots ",
+        "'Metadata' tab. Pairwise plots ",
         "show the predicted covariance between traits. For taxa with few or no ",
         "observations the estimates rely mainly on relatives and correlated traits, ",
         "so their uncertainty is larger."),
@@ -501,9 +560,10 @@ ui <- page_sidebar(
         " A collaborative framework estimates bioenergetics and consumption rates ",
         "for all fishes. Fish and Fisheries."),
       p("Data: ", uiOutput("version_citation", inline = TRUE)),
+      p("App: ", app_citation, a(app_url, href = app_url, target = "_blank")),
 
       h3("Link to a selection"),
-      p("The 'Copy link' button in the 'DOWNLOAD & SHARE' tab gives a link to the current ",
+      p("The 'Copy link' button in the 'Download & share' tab gives a link to the current ",
         "selection. You can also write links yourself, e.g., to link to a species ",
         "from another website. Separate several species (up to 8) or traits with ",
         "commas; traits can be left out:"),
@@ -515,8 +575,18 @@ ui <- page_sidebar(
       tags$pre("pak::pak(\"fish-trait-network/fishtraitR\")\nlibrary(fishtraitR)\ntraits <- get_traits(\"Gadus morhua\")"),
 
       h3("Source code and contact"),
-      p("App code: ", a("fishtraitViz on GitHub", href = "https://github.com/fish-trait-network/fishtraitViz", target = "_blank"),
-        ". Report problems or suggest features via GitHub issues. ")
+      p("App code: ", a("fishtraitViz on GitHub", href = app_url, target = "_blank"),
+        ". Report problems or suggest features via GitHub issues. "),
+
+      h3("Development and use of AI"),
+      p("Tobias Mildenberger designed the app and developed its first version. ",
+        "James Thorson, co-author of the app, contributed ideas, ",
+        "feedback and the original plotting code (phylosem). The development of later ",
+        "versions were assisted by AI (Claude Code by Anthropic). ",
+        "Tobias Mildenberger reviewed and tested all ",
+        "changes and is responsible for the app. ",
+        "The trait estimates come from the fish-trait-network database and were ",
+        "not generated by the AI assistant.")
       # TODO: contact, funding, acknowledgements
     )
 
@@ -575,12 +645,13 @@ server <- function(input, output, session) {
     sort(unique(dplyr::pull(dplyr::distinct(data, taxon), taxon)))
   })
 
-  ## selection from the link or example when the app opens, empty after
-  ## changing the version
+  ## selection from the link or example when the app opens; the current
+  ## selection is kept when changing the version, as far as available
   start_taxa <- link_values(query, "species")
   if (is.null(start_taxa)) start_taxa <- example_taxa
   observe({
     choices <- all_taxa()
+    if (is.null(start_taxa)) start_taxa <<- isolate(input$taxa)
     start <- match_names(start_taxa, choices)
     updateSelectizeInput(
       session,
@@ -590,7 +661,7 @@ server <- function(input, output, session) {
       server = TRUE
     )
     if (length(start$missing) > 0) {
-      showNotification(paste("Taxa not found:",
+      showNotification(paste("Taxa not found in this database version:",
                              paste(start$missing, collapse = ", ")),
                        type = "warning", duration = 15)
     }
@@ -598,7 +669,7 @@ server <- function(input, output, session) {
       showNotification("Only the first 8 taxa in the link are shown.",
                        type = "warning", duration = 15)
     }
-    start_taxa <<- character(0)
+    start_taxa <<- NULL
   })
 
   observeEvent(input$remove_all_taxa, {
@@ -619,12 +690,13 @@ server <- function(input, output, session) {
     sort(unique(fishtraitR:::get_trait_names(input$record_id)))
   })
 
-  ## selection from the link or example when the app opens, empty after
-  ## changing the version
+  ## selection from the link or example when the app opens; the current
+  ## selection is kept when changing the version, as far as available
   start_traits <- link_values(query, "traits")
   if (is.null(start_traits)) start_traits <- example_traits
   observe({
     choices <- all_traits()
+    if (is.null(start_traits)) start_traits <<- isolate(input$traits)
     start <- match_names(start_traits, choices)
     updateSelectizeInput(
       session,
@@ -634,11 +706,11 @@ server <- function(input, output, session) {
       server = TRUE
     )
     if (length(start$missing) > 0) {
-      showNotification(paste("Traits not found:",
+      showNotification(paste("Traits not found in this database version:",
                              paste(start$missing, collapse = ", ")),
                        type = "warning", duration = 15)
     }
-    start_traits <<- character(0)
+    start_traits <<- NULL
   })
 
   observeEvent(input$select_all_traits, {
@@ -687,8 +759,15 @@ server <- function(input, output, session) {
   ## get results -------------------------------------------------------
   results <- reactive({
     req(dataset(), input$taxa)
-    get_traits(input$taxa, input$record_id)
+    ## after changing the version, the selection can briefly contain names that
+    ## do not exist in the new version
+    taxa <- intersect(input$taxa, all_taxa())
+    req(length(taxa) > 0)
+    load_traits(taxa, input$record_id)
   })
+
+  sel_traits <- reactive(intersect(input$traits, all_traits()))
+  sel_traits_bi <- reactive(intersect(input$traits_bi, all_traits()))
 
   get_est <- reactive({
     res <- results()
@@ -735,13 +814,13 @@ server <- function(input, output, session) {
     }
 
     ## quantiles can be back-transformed directly, SDs cannot
-    is_log <- grepl("^log\\(.*\\)$", est$Traits)
+    is_log <- short_trait(est$Traits) != est$Traits
     back <- function(x) format_signif3(ifelse(is_log, exp(x), x))
     z <- stats::qnorm(0.975)
     est[-1] <- Map(function(e, s) {
       paste0(back(e), " (", back(e - z * s), " \u2013 ", back(e + z * s), ")")
     }, est[-1], sd[-1])
-    est$Traits <- sub("^log\\((.*)\\)$", "\\1", est$Traits)
+    est$Traits <- short_trait(est$Traits)
     est
   })
 
@@ -757,9 +836,10 @@ server <- function(input, output, session) {
     res <- results()
     req(res) ##, input$traits_uni)
 
-    draw_uni(res, input$traits)
+    req(length(sel_traits()) >= 1)
+    draw_uni(res, sel_traits())
 
-  }, height = function() fig_height(length(input$traits), length(input$taxa)), width = 1200)
+  }, height = function() fig_height(length(sel_traits()), length(input$taxa)), width = 1200)
 
 
   output$plot_bi <- renderPlot({
@@ -776,9 +856,10 @@ server <- function(input, output, session) {
 
     req(res)
 
-    draw_bi(res, input$traits_bi)
+    req(length(sel_traits_bi()) >= 2)
+    draw_bi(res, sel_traits_bi())
 
-  }, height = function() fig_height(choose(length(input$traits_bi), 2), length(input$taxa)),
+  }, height = function() fig_height(choose(length(sel_traits_bi()), 2), length(input$taxa)),
   width = 1200)
 
 
@@ -879,13 +960,13 @@ server <- function(input, output, session) {
         on.exit(grDevices::dev.off(), add = TRUE)
         draw()
       }
-      if (length(input$traits) >= 1) {
-        save_pdf("univariate.pdf", fig_height(length(input$traits), length(input$taxa)),
-                 function() draw_uni(res, input$traits))
-        if (length(input$traits_bi) >= 2) {
+      if (length(sel_traits()) >= 1) {
+        save_pdf("univariate.pdf", fig_height(length(sel_traits()), length(input$taxa)),
+                 function() draw_uni(res, sel_traits()))
+        if (length(sel_traits_bi()) >= 2) {
           save_pdf("bivariate.pdf",
-                   fig_height(choose(length(input$traits_bi), 2), length(input$taxa)),
-                   function() draw_bi(res, input$traits_bi))
+                   fig_height(choose(length(sel_traits_bi()), 2), length(input$taxa)),
+                   function() draw_bi(res, sel_traits_bi()))
         }
       }
       save_pdf("derived_quantities.pdf",

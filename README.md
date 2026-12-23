@@ -46,6 +46,8 @@ framework estimates bioenergetics and consumption rates for all fishes.
 Please also cite the database version you used; its DOI is shown in the app's
 *Information* tab.
 
+To cite the app itself, use "Cite this repository" on GitHub.
+
 ## Issues and license
 
 Report problems or suggest features via
