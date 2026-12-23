@@ -286,7 +286,7 @@ ui <- page_sidebar(
       tags$pre("pak::pak(\"fish-trait-network/fishtraitR\")\nlibrary(fishtraitR)\ntraits <- get_traits(\"Gadus morhua\")"),
 
       h3("Source code and contact"),
-      p("App code: ", a("fishtraitViz on GitHub", href = "[repo URL]", target = "_blank"),
+      p("App code: ", a("fishtraitViz on GitHub", href = "https://github.com/fish-trait-network/fishtraitViz", target = "_blank"),
         ". Report problems or suggest features via GitHub issues. ")
       # TODO: contact, funding, acknowledgements
     )
