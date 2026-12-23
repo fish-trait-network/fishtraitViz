@@ -171,7 +171,24 @@ ui <- page_sidebar(
 
       h3("Estimates"),
 
-      p("Explore the predicted values of selected traits across selected taxa. Traits are shown in rows and taxa in columns. Each cell shows the estimate (predicted mean) with the standard deviation (SD) in brackets, both on the scale given in the trait name, e.g. on the log scale for log(age_maturity). Values are rounded to three decimal places. The shown values can be downloaded as a csv file in the 'DOWNLOAD' tab."),
+      p("Explore the predicted values of selected traits across selected taxa. Traits are shown in rows and taxa in columns. Many traits are predicted on the log scale, and you can choose the scale used in the table:"),
+
+      tags$ul(
+        tags$li(strong("Natural scale:"), " median with the 95% interval in brackets. Traits predicted on the log scale are back-transformed; all other traits keep their scale."),
+        tags$li(strong("Model scale:"), " estimate (predicted mean) with the standard deviation (SD) in brackets, both on the scale given in the trait name, e.g. log(age_maturity).")
+      ),
+
+      p("The choice only affects this table. The plots and the csv files in the 'DOWNLOAD' tab use the model scale for all traits. See the 'METADATA' tab for the units."),
+
+      radioButtons(
+        inputId = "est_scale",
+        label = "Scale",
+        choices = c("Natural scale: median (95% interval)" = "natural",
+                    "Model scale: estimate (SD)" = "model"),
+        selected = "natural",
+        inline = TRUE,
+        width = "100%"
+      ),
 
       ## scrolls sideways if the table is wider than the window
       div(style = "overflow-x: auto;",
@@ -346,8 +363,9 @@ ui <- page_sidebar(
 
       h3("How to read the estimates"),
       p("Each trait is given as a predicted value with predictive uncertainty. ",
-        "Many traits are on a transformed scale, e.g., log(natural_mortality); ",
-        "back-transform them (e.g., exp()) to get natural units. Pairwise plots ",
+        "Many traits are on a transformed scale, e.g., log(natural_mortality). ",
+        "The table in the 'ESTIMATES' tab can show them in natural units; for the ",
+        "plots and downloads, back-transform them (e.g., exp()). Pairwise plots ",
         "show the predicted covariance between traits. For taxa with few or no ",
         "observations the estimates rely mainly on relatives and correlated traits, ",
         "so their uncertainty is larger."),
@@ -543,7 +561,8 @@ server <- function(input, output, session) {
     cov
   })
 
-  ## table with estimates and SDs: EST (SD)
+  ## table with median (95% interval) on the natural scale or estimate (SD) on
+  ## the model scale
   output$est_table <- renderTable({
 
     validate(need(length(input$traits) >= 1,
@@ -554,8 +573,20 @@ server <- function(input, output, session) {
 
     est <- get_est()
     sd <- get_sd()
-    est[-1] <- Map(function(e, s) sprintf("%.3f (%.3f)", e, s),
-                   est[-1], sd[-1])
+    if (input$est_scale == "model") {
+      est[-1] <- Map(function(e, s) sprintf("%.3f (%.3f)", e, s),
+                     est[-1], sd[-1])
+      return(est)
+    }
+
+    ## quantiles can be back-transformed directly, SDs cannot
+    is_log <- grepl("^log\\(.*\\)$", est$Traits)
+    back <- function(x) format_signif3(ifelse(is_log, exp(x), x))
+    z <- stats::qnorm(0.975)
+    est[-1] <- Map(function(e, s) {
+      paste0(back(e), " (", back(e - z * s), " \u2013 ", back(e + z * s), ")")
+    }, est[-1], sd[-1])
+    est$Traits <- sub("^log\\((.*)\\)$", "\\1", est$Traits)
     est
   })
 
