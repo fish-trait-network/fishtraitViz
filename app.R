@@ -43,6 +43,40 @@ version_choices <- function() {
   stats::setNames(tab$record_id, lab)
 }
 
+## Derived quantities shown in the app, by name in the output of get_r
+derived_info <- data.frame(
+  quantity = c("intrinsic_growth_rate", "generation_time",
+               "steepness_h", "mature_biomass_per_recruit"),
+  label = c("Intrinsic growth rate (r)", "Generation time",
+            "Steepness (h)", "Mature biomass per recruit"),
+  unit = c("per year", "years", "", "grams"),
+  xlab = c("r (per year)", "gt (years)", "h", "mbpr (grams)")
+)
+
+## Derived quantities (rows) for each row of a matrix with traits in columns
+calc_derived <- function(traits) {
+  M <- exp(traits[, "log(natural_mortality)"])
+  mapply(
+    FUN = fishtraitR::get_r,
+    K = exp(traits[, "log(growth_coefficient)"]),
+    Winf = exp(traits[, "log(weight_infinity)"]),
+    a_mat = exp(traits[, "log(age_maturity)"]),
+    CR = 1 + exp(traits[, "phi"]),
+    M = M,
+    ## get_r fails if survival to a_max underflows to 0 (M > 7.4 for the
+    ## default of 100); survival beyond exp(-500) is negligible anyway
+    a_max = pmin(100, floor(500 / M))
+  )
+}
+
+## Format numbers with 3 significant digits, e.g. 0.300, 12.1, 4,670
+format_signif3 <- function(x) {
+  x <- signif(x, 3)
+  digits <- ifelse(x == 0, 2, pmax(0, 2 - floor(log10(abs(x)))))
+  mapply(function(xi, di) formatC(xi, format = "f", digits = di, big.mark = ","),
+         x, digits)
+}
+
 
 ## ui -----------------------------------------------------------
 ui <- page_sidebar(
@@ -180,7 +214,7 @@ ui <- page_sidebar(
       ## ),
 
       div(style = "display: flex; justify-content: center;",
-          plotOutput("plot_uni"))
+          plotOutput("plot_uni", width = "1200px", height = "auto"))
 
     ),
 
@@ -209,9 +243,31 @@ ui <- page_sidebar(
       ),
 
       div(style = "display: flex; justify-content: center;",
-          plotOutput("plot_bi"))
+          plotOutput("plot_bi", width = "1200px", height = "auto"))
 
     ),
+
+    nav_panel(
+      "Derived quantities",
+
+      br(),
+
+      h3("Derived quantities"),
+
+      p("Explore quantities calculated from the predicted growth coefficient, asymptotic weight, age at maturity, natural mortality and phi of each taxon. The trait selection in the sidebar does not affect them. The table shows the estimate at the predicted trait values with a 95% interval in brackets; the histograms show the samples behind the intervals. The table can be downloaded as a csv file in the 'DOWNLOAD' tab."),
+
+      p("Note that the intervals only reflect the uncertainty in the predicted traits, not in the life-history model used to calculate the derived quantities (e.g. its fixed slope of the maturity ogive)."),
+
+      div(style = "display: flex; justify-content: center;",
+          tableOutput("derived_table")),
+
+      br(),
+
+      div(style = "display: flex; justify-content: center;",
+          ## same size as the rendered plot, otherwise it is left-aligned
+          plotOutput("plot_derived", width = "1200px", height = "800px"))
+      
+    ),        
 
     nav_panel(
       "Download",
@@ -235,6 +291,22 @@ ui <- page_sidebar(
       div(style = "display: flex; justify-content: center;",
           downloadButton("download_cov",
                          label = "Covariance matrices")),
+
+      br(), br(), br(),
+
+      p("You can also download the derived quantities for all your taxa as a csv file. The dataset has a column for the taxa, the quantity, its unit, the estimate, and the lower and upper limit of the 95% interval."),
+
+      div(style = "display: flex; justify-content: center;",
+          downloadButton("download_derived",
+                         label = "Derived quantities")),
+
+      br(), br(), br(),
+
+      p("Finally, you can download the figures for your current selection as a zip file with one pdf file each for the univariate plots, bivariate plots and derived quantities. The bivariate plots are only included if at least two traits are selected in the 'BIVARIATE PLOTS' tab."),
+
+      div(style = "display: flex; justify-content: center;",
+          downloadButton("download_fig",
+                         label = "Figures"))
 
       ),
 
@@ -441,13 +513,14 @@ server <- function(input, output, session) {
 
   ## get results -------------------------------------------------------
   results <- reactive({
-    req(dataset(), input$taxa, input$traits)
+    req(dataset(), input$taxa)
     get_traits(input$taxa, input$record_id)
   })
 
   get_est <- reactive({
     res <- results()
     req(res)
+    req(input$traits)
     tr <- intersect(input$traits, rownames(res$est))
     est <- as.data.frame(res$est[tr, , drop = FALSE])
     est <- cbind(tr, est)
@@ -458,6 +531,7 @@ server <- function(input, output, session) {
   get_sd <- reactive({
     res <- results()
     req(res)
+    req(input$traits)
     tr <- intersect(input$traits, rownames(res$est))
     sd <- matrix(sapply(seq_len(dim(res$cov)[3]), function(i) {
       cov <- matrix(res$cov[tr, tr, i, drop = FALSE],
@@ -472,6 +546,7 @@ server <- function(input, output, session) {
   get_cov <- reactive({
     res <- results()
     req(res)
+    req(input$traits)
     tr <- intersect(input$traits, rownames(res$est))
     cov <- list()
     for (i in 1:dim(res$cov)[3]) cov[[i]] <- matrix(res$cov[tr, tr, i], length(tr), length(tr), dimnames = list(tr, tr))
@@ -520,22 +595,9 @@ server <- function(input, output, session) {
     res <- results()
     req(res) ##, input$traits_uni)
 
-    ntraits <- length(input$traits)
-    n_cols <- min(ntraits, 3)
-    n_rows <- ceiling(ntraits / n_cols)
-    par(mfrow = c(n_rows, n_cols), mar = c(5,5,3,2), oma = c(0,0,0,0),
-        cex.axis = 1.3, cex.lab = 1.4, cex.main = 1.4, lwd = 1.5)
-    for (i in 1:ntraits) {
-      plot_traits(res, variables = input$traits[i],
-                  plot_legend = as.logical(i == 1),
-                  legend_cex = 1.5)
-    }
+    draw_uni(res, input$traits)
 
-  }, height = function() {
-    ntraits <- length(input$traits)
-    n_rows <- ceiling(ntraits / 3)
-    max(400, n_rows * 400)
-  }, width = 1200)
+  }, height = function() fig_height(length(input$traits)), width = 1200)
 
 
   output$plot_bi <- renderPlot({
@@ -552,24 +614,66 @@ server <- function(input, output, session) {
 
     req(res)
 
-    combs <- as.data.frame(t(combn(input$traits_bi, 2)))
-    ncombs <- nrow(combs)
-    ntraits <- length(input$traits_bi)
-    n_cols <- min(ncombs, 3)
-    n_rows <- ceiling(ncombs / n_cols)
-    par(mfrow = c(n_rows, n_cols), mar = c(5,5,3,2), oma = c(0,0,0,0),
-        cex.axis = 1.3, cex.lab = 1.4, cex.main = 1.4, lwd = 1.5)
-    for (i in 1:ncombs) {
-      plot_traits(res, variables = as.character(combs[i,]),
-                  plot_legend = as.logical(i == 1),
-                  legend_cex = 1.5)
-    }
+    draw_bi(res, input$traits_bi)
 
-  }, height = function() {
-    ncombs <- choose(length(input$traits_bi), 2)
-    n_rows <- ceiling(ncombs / 3)
-    max(400, n_rows * 400)
-  }, width = 1200)
+  }, height = function() fig_height(choose(length(input$traits_bi), 2)),
+  width = 1200)
+
+
+  ## samples of the derived quantities: list by taxon (quantities x samples).
+  ## Fixed seed per taxon, so that the results are reproducible and do not
+  ## depend on which other taxa are selected.
+  sample_traits <- repeatable(mvtnorm::rmvnorm, seed = 1234)
+
+  derived <- reactive({
+    res <- results()
+    req(res)
+    out <- lapply(seq_len(ncol(res$est)), function(i) {
+      ## sample from predictive distribution
+      calc_derived(sample_traits(n = 1000, mean = res$est[, i],
+                                 sigma = res$cov[, , i]))
+    })
+    stats::setNames(out, colnames(res$est))
+  })
+
+  ## estimates at the predicted trait values with 95% intervals (long format)
+  derived_est <- reactive({
+    samples <- derived()
+    est <- calc_derived(t(results()$est))
+    vars <- derived_info$quantity
+    do.call(rbind, lapply(seq_along(samples), function(i) {
+      ci <- apply(samples[[i]][vars, ], 1, stats::quantile,
+                  probs = c(0.025, 0.975))
+      data.frame(taxa = names(samples)[i],
+                 quantity = vars,
+                 unit = derived_info$unit,
+                 est = unname(est[vars, i]),
+                 lower = unname(ci[1, ]),
+                 upper = unname(ci[2, ]))
+    }))
+  })
+
+  output$derived_table <- renderTable({
+    ## message for missing selections is shown by the plot below
+    req(input$taxa)
+
+    d <- derived_est()
+    cells <- paste0(format_signif3(d$est), " (", format_signif3(d$lower),
+                    " \u2013 ", format_signif3(d$upper), ")")
+    tab <- as.data.frame(matrix(cells, nrow = nrow(derived_info)))
+    names(tab) <- unique(d$taxa)
+    unit <- ifelse(derived_info$unit == "", "",
+                   paste0(" [", derived_info$unit, "]"))
+    cbind("Derived quantities" = paste0(derived_info$label, unit), tab)
+  })
+
+  output$plot_derived <- renderPlot({
+    validate(need(length(input$taxa) >= 1,
+                  "Please select at least one taxa to display derived quantities."))
+
+    draw_derived(derived(), derived_info)
+
+  }, height = 800, width = 1200)
 
 
   ## traits_env <- get(".traits_env", envir = asNamespace("fishtraitR"))
@@ -609,6 +713,55 @@ server <- function(input, output, session) {
       old_wd <- setwd(tmp)
       utils::zip(zipfile = file, files = list.files(tmp))
       setwd(old_wd)
+    }
+  )
+
+  output$download_derived <- downloadHandler(
+    filename = function() {
+      time_stamp <- format(Sys.time(), "%Y%m%d")
+      paste0("fishtraits_derived_", time_stamp, ".csv")
+    },
+    content = function(file) {
+      write.csv(derived_est(), file, row.names = FALSE)
+    }
+  )
+
+  output$download_fig <- downloadHandler(
+    filename = function() {
+      time_stamp <- format(Sys.time(), "%Y%m%d")
+      paste0("fishtraits_figures_", time_stamp, ".zip")
+    },
+    content = function(file) {
+      res <- results()
+      req(res)
+
+      tmp <- tempfile()
+      dir.create(tmp)
+      on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+
+      ## same size as in the app (72 pixels per inch)
+      save_pdf <- function(name, height, draw) {
+        grDevices::pdf(file.path(tmp, name), width = 1200 / 72,
+                       height = height / 72)
+        on.exit(grDevices::dev.off(), add = TRUE)
+        draw()
+      }
+
+      if (length(input$traits) >= 1) {
+        save_pdf("univariate.pdf", fig_height(length(input$traits)),
+                 function() draw_uni(res, input$traits))
+        if (length(input$traits_bi) >= 2) {
+          save_pdf("bivariate.pdf",
+                   fig_height(choose(length(input$traits_bi), 2)),
+                   function() draw_bi(res, input$traits_bi))
+        }
+      }
+      save_pdf("derived_quantities.pdf", 800,
+               function() draw_derived(derived(), derived_info))
+
+      ## -j: without folder names
+      utils::zip(zipfile = file, files = list.files(tmp, full.names = TRUE),
+                 flags = "-r9Xjq")
     }
   )
 
