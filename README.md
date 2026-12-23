@@ -10,7 +10,7 @@ about 35,000 fish taxa. The estimates come from the
 
 - Compare estimates and standard deviations for up to 8 taxa
 - Plot trait distributions and pairwise covariances
-- Download estimates, standard deviations and covariance matrices (csv)
+- Download all results as a zip file (csv and pdf)
 - Switch between database versions archived on Zenodo
 
 Many traits are on a transformed scale, e.g. `log(natural_mortality)`. See the

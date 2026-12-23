@@ -2,7 +2,6 @@
 ## packages -----------------------------------------------------
 library(shiny)
 library(fishtraitR)
-library(reshape2)
 library(bslib)
 
 ## trait distribution plots (copy of phylosem's plot method, see file)
@@ -75,6 +74,66 @@ format_signif3 <- function(x) {
   digits <- ifelse(x == 0, 2, pmax(0, 2 - floor(log10(abs(x)))))
   mapply(function(xi, di) formatC(xi, format = "f", digits = di, big.mark = ","),
          x, digits)
+}
+
+## Version, year and link of a database version. Falls back to the Zenodo record
+## if the list of versions is not available.
+version_info <- function(record_id) {
+  tab <- get_versions()
+  row <- tab[tab$record_id == record_id, ]
+  if (is.null(row) || nrow(row) != 1) {
+    return(list(version = paste("Zenodo record", record_id), year = "n.d.",
+                url = paste0("https://zenodo.org/records/", record_id)))
+  }
+  list(version = row$version, year = substr(row$publication_date, 1, 4),
+       url = paste0("https://doi.org/", row$doi))
+}
+
+## Text of README.txt in the zip download
+readme_text <- function(taxa, version) {
+  c("fishtraitViz download",
+    "=====================",
+    "",
+    paste("Downloaded:      ", format(Sys.Date())),
+    paste("Database version:", version$version),
+    paste("Database link:   ", version$url),
+    paste("Taxa:            ", paste(taxa, collapse = ", ")),
+    "",
+    "Files",
+    "-----",
+    "",
+    "traits.csv: all traits",
+    "  taxa   taxon name",
+    "  trait  trait name, including its scale, e.g. log(age_maturity)",
+    "  est    estimate (predicted mean) on the scale given in the trait name",
+    "  sd     standard deviation on the same scale",
+    "  For traits on the log scale, exp(est) is the median and",
+    "  exp(est -/+ 1.96 * sd) the 95% interval on the natural scale.",
+    "",
+    "derived_quantities.csv: quantities calculated from the traits with",
+    "fishtraitR::get_r",
+    "  taxa          taxon name",
+    "  quantity      name of the derived quantity",
+    "  unit          unit (empty for steepness, which has no unit)",
+    "  est           estimate at the predicted trait values",
+    "  lower, upper  95% interval (quantiles of 1000 samples of the traits)",
+    "  The intervals only reflect the uncertainty in the predicted traits, not in",
+    "  the life-history model.",
+    "",
+    "covariance/: covariance matrix between all traits, one file per taxon, on the",
+    "scale given in the trait names",
+    "",
+    "figures/: figures as shown in the app, for the traits selected there",
+    "",
+    "How to cite",
+    "-----------",
+    "",
+    "Paper: Thorson et al. (in prep). The blind man and the elephantfish: A",
+    "collaborative framework estimates bioenergetics and consumption rates for all",
+    "fishes. Fish and Fisheries.",
+    "",
+    paste0("Data: fish-trait-network (", version$year, "). Imputed fish traits, ",
+           "version ", version$version, ". Zenodo. ", version$url))
 }
 
 
@@ -178,7 +237,7 @@ ui <- page_sidebar(
         tags$li(strong("Model scale:"), " estimate (predicted mean) with the standard deviation (SD) in brackets, both on the scale given in the trait name, e.g. log(age_maturity).")
       ),
 
-      p("The choice only affects this table. The plots and the csv files in the 'DOWNLOAD' tab use the model scale for all traits. See the 'METADATA' tab for the units."),
+      p("The choice only affects this table. The plots and the files in the 'DOWNLOAD' tab use the model scale for all traits. See the 'METADATA' tab for the units."),
 
       radioButtons(
         inputId = "est_scale",
@@ -231,7 +290,7 @@ ui <- page_sidebar(
 
       h3("Bivariate plots"),
 
-      p("Explore the covariance between two traits visually, and optionally compare covariances across different taxa. All pairwise combinations between a maximum of 4 traits can be displayed at once. The covariance matrices can be downloaded as a zip archive in the 'DOWNLOAD' tab."),
+      p("Explore the covariance between two traits visually, and optionally compare covariances across different taxa. All pairwise combinations between a maximum of 4 traits can be displayed at once. The covariance matrices can be downloaded in the 'DOWNLOAD' tab."),
 
       selectizeInput(
         inputId = "traits_bi",
@@ -260,7 +319,7 @@ ui <- page_sidebar(
 
       h3("Derived quantities"),
 
-      p("Explore quantities calculated from the predicted growth coefficient, asymptotic weight, age at maturity, natural mortality and phi of each taxon. The trait selection in the sidebar does not affect them. The table shows the estimate at the predicted trait values with a 95% interval in brackets; the histograms show the samples behind the intervals. The table can be downloaded as a csv file in the 'DOWNLOAD' tab."),
+      p("Explore quantities calculated from the predicted growth coefficient, asymptotic weight, age at maturity, natural mortality and phi of each taxon. The trait selection in the sidebar does not affect them. The table shows the estimate at the predicted trait values with a 95% interval in brackets; the histograms show the samples behind the intervals. The table can be downloaded in the 'DOWNLOAD' tab."),
 
       p("Note that the intervals only reflect the uncertainty in the predicted traits, not in the life-history model used to calculate the derived quantities (e.g. its fixed slope of the maturity ogive)."),
 
@@ -284,37 +343,32 @@ ui <- page_sidebar(
 
       br(),
 
-      p("You can download the estimates and standard deviations (SD) for all your taxa and traits combined as a csv file in long format. The dataset has a column for the traits, one for the type of estimate ('est' or 'sd'), one for the taxa, and one with the value."),
+      p("Download the results for the selected taxa as a single zip file. It contains:"),
 
-      div(style = "display: flex; justify-content: center;",
-          downloadButton("download_est",
-                         label = "Estimates and SD")),
-
-      br(), br(), br(),
-
-      p("Additionally, you can download the covariance matrix between traits for each species. A csv file by species will be created and all files will be compiled in a zip file."),
-
-      div(style = "display: flex; justify-content: center;",
-          downloadButton("download_cov",
-                         label = "Covariance matrices")),
-
-      br(), br(), br(),
-
-      p("You can also download the derived quantities for all your taxa as a csv file. The dataset has a column for the taxa, the quantity, its unit, the estimate, and the lower and upper limit of the 95% interval."),
-
-      div(style = "display: flex; justify-content: center;",
-          downloadButton("download_derived",
-                         label = "Derived quantities")),
-
-      br(), br(), br(),
-
-      p("Finally, you can download the figures for your current selection as a zip file with one pdf file each for the univariate plots, bivariate plots and derived quantities. The bivariate plots are only included if at least two traits are selected in the 'BIVARIATE PLOTS' tab."),
-
-      div(style = "display: flex; justify-content: center;",
-          downloadButton("download_fig",
-                         label = "Figures"))
-
+      tags$ul(
+        tags$li(strong("README.txt:"), " database version, selected taxa, description of all files and how to cite."),
+        tags$li(strong("traits.csv:"), " estimate and standard deviation (SD) of each trait and taxon."),
+        tags$li(strong("derived_quantities.csv:"), " estimate and 95% interval of each derived quantity and taxon."),
+        tags$li(strong("covariance:"), " folder with the covariance matrix between traits as one csv file per taxon."),
+        tags$li(strong("figures:"), " folder with the figures as pdf files.")
       ),
+
+      p("The csv files always include all traits, on the model scale (often log). The figures show the traits currently selected in the sidebar and in the 'BIVARIATE PLOTS' tab; the univariate and bivariate figures are left out if no traits, or fewer than two traits, are selected there."),
+
+      br(),
+
+      conditionalPanel(
+        condition = "input.taxa && input.taxa.length > 0",
+        div(style = "display: flex; justify-content: center;",
+            downloadButton("download_all", label = "Download all (zip)"))
+      ),
+      conditionalPanel(
+        condition = "!input.taxa || input.taxa.length == 0",
+        p(style = "text-align: center;",
+          em("Please select at least one taxa to download the results."))
+      )
+
+    ),
 
 
     nav_panel(
@@ -550,17 +604,6 @@ server <- function(input, output, session) {
     sd
   })
 
-  get_cov <- reactive({
-    res <- results()
-    req(res)
-    req(input$traits)
-    tr <- intersect(input$traits, rownames(res$est))
-    cov <- list()
-    for (i in 1:dim(res$cov)[3]) cov[[i]] <- matrix(res$cov[tr, tr, i], length(tr), length(tr), dimnames = list(tr, tr))
-    names(cov) <- attributes(res$cov)$dimnames[[3]]
-    cov
-  })
-
   ## table with median (95% interval) on the natural scale or estimate (SD) on
   ## the model scale
   output$est_table <- renderTable({
@@ -686,74 +729,43 @@ server <- function(input, output, session) {
   ## traits_env <- get(".traits_env", envir = asNamespace("fishtraitR"))
 
   ## download -----------------------------------------------------------
-  output$download_est <- downloadHandler(
+  output$download_all <- downloadHandler(
     filename = function() {
-      time_stamp <- format(Sys.time(), "%Y%m%d")
-      paste0("fishtraits_est_", time_stamp, ".csv")
-    },
-    content = function(file) {
-      est <- get_est()
-      sd <- get_sd()
-      res <- rbind(reshape2::melt(cbind(est, type = "est")),
-                   reshape2::melt(cbind(sd, type = "sd")))
-      colnames(res) <- c("trait", "type", "taxa", "value")
-      write.csv(res, file, row.names = FALSE)
-    }
-  )
-
-  output$download_cov <- downloadHandler(
-    filename = function() {
-      time_stamp <- format(Sys.time(), "%Y%m%d")
-      paste0("fishtraits_cov_", time_stamp, ".zip")
-    },
-    content = function(file) {
-      cov <- get_cov()
-
-      tmp <- tempfile()
-      dir.create(tmp)
-
-      taxa_list <- gsub(" ", "_", names(cov))
-      for (i in 1:length(taxa_list)) {
-        write.csv(cov[[i]], file = file.path(tmp, paste0(taxa_list[i], ".csv")))
-      }
-
-      old_wd <- setwd(tmp)
-      utils::zip(zipfile = file, files = list.files(tmp))
-      setwd(old_wd)
-    }
-  )
-
-  output$download_derived <- downloadHandler(
-    filename = function() {
-      time_stamp <- format(Sys.time(), "%Y%m%d")
-      paste0("fishtraits_derived_", time_stamp, ".csv")
-    },
-    content = function(file) {
-      write.csv(derived_est(), file, row.names = FALSE)
-    }
-  )
-
-  output$download_fig <- downloadHandler(
-    filename = function() {
-      time_stamp <- format(Sys.time(), "%Y%m%d")
-      paste0("fishtraits_figures_", time_stamp, ".zip")
+      paste0("fishtraits_", format(Sys.time(), "%Y%m%d"), ".zip")
     },
     content = function(file) {
       res <- results()
       req(res)
+      taxa <- colnames(res$est)
 
       tmp <- tempfile()
-      dir.create(tmp)
+      dir.create(file.path(tmp, "covariance"), recursive = TRUE)
+      dir.create(file.path(tmp, "figures"))
       on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
 
-      ## same size as in the app (72 pixels per inch)
+      ## data: all traits, independent of the selection
+      traits <- do.call(rbind, lapply(seq_along(taxa), function(i) {
+        data.frame(taxa = taxa[i],
+                   trait = rownames(res$est),
+                   est = unname(res$est[, i]),
+                   sd = unname(sqrt(diag(res$cov[, , i]))))
+      }))
+      write.csv(traits, file.path(tmp, "traits.csv"), row.names = FALSE)
+      write.csv(derived_est(), file.path(tmp, "derived_quantities.csv"),
+                row.names = FALSE)
+      for (i in seq_along(taxa)) {
+        name <- gsub("[^A-Za-z0-9._-]+", "_", taxa[i])
+        write.csv(res$cov[, , i],
+                  file.path(tmp, "covariance", paste0(name, ".csv")))
+      }
+
+      ## figures: selected traits, same size as in the app (72 pixels per inch)
       save_pdf <- function(name, height, draw) {
-        grDevices::pdf(file.path(tmp, name), width = 1200 / 72,
+        grDevices::pdf(file.path(tmp, "figures", name), width = 1200 / 72,
                        height = height / 72)
         on.exit(grDevices::dev.off(), add = TRUE)
         draw()
       }
-
       if (length(input$traits) >= 1) {
         save_pdf("univariate.pdf", fig_height(length(input$traits)),
                  function() draw_uni(res, input$traits))
@@ -766,9 +778,13 @@ server <- function(input, output, session) {
       save_pdf("derived_quantities.pdf", 800,
                function() draw_derived(derived(), derived_info))
 
-      ## -j: without folder names
-      utils::zip(zipfile = file, files = list.files(tmp, full.names = TRUE),
-                 flags = "-r9Xjq")
+      writeLines(readme_text(taxa, version_info(input$record_id)),
+                 file.path(tmp, "README.txt"), useBytes = TRUE)
+
+      ## relative paths, to keep the folders in the zip file
+      old_wd <- setwd(tmp)
+      on.exit(setwd(old_wd), add = TRUE, after = FALSE)
+      utils::zip(zipfile = file, files = list.files("."), flags = "-r9Xq")
     }
   )
 

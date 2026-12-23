@@ -21,7 +21,6 @@ Imports:
     shiny,
     bslib,
     dplyr,
-    reshape2,
     fishtraitR,
     jsonlite,
     mvtnorm
