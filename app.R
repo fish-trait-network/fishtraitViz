@@ -136,6 +136,11 @@ readme_text <- function(taxa, version) {
            "version ", version$version, ". Zenodo. ", version$url))
 }
 
+## Example selection when the app opens
+example_taxa <- c("Gadus morhua", "Clupea harengus")
+example_traits <- c("log(age_maturity)", "log(length_infinity)",
+                    "log(natural_mortality)", "log(growth_coefficient)")
+
 
 ## ui -----------------------------------------------------------
 ui <- page_sidebar(
@@ -222,6 +227,7 @@ ui <- page_sidebar(
   ),
 
   navset_tab(
+    id = "tabs",
 
     nav_panel(
       "Estimates",
@@ -230,14 +236,8 @@ ui <- page_sidebar(
 
       h3("Estimates"),
 
-      p("Explore the predicted values of selected traits across selected taxa. Traits are shown in rows and taxa in columns. Many traits are predicted on the log scale, and you can choose the scale used in the table:"),
-
-      tags$ul(
-        tags$li(strong("Natural scale:"), " median with the 95% interval in brackets. Traits predicted on the log scale are back-transformed; all other traits keep their scale."),
-        tags$li(strong("Model scale:"), " estimate (predicted mean) with the standard deviation (SD) in brackets, both on the scale given in the trait name, e.g. log(age_maturity).")
-      ),
-
-      p("The choice only affects this table. The plots and the files in the 'DOWNLOAD' tab use the model scale for all traits. See the 'METADATA' tab for the units."),
+      p("Imputed life-history traits with uncertainty for about 35,000 fish taxa. Choose taxa and traits on the left. New here? See the ",
+        actionLink("go_info", "Information tab.")),
 
       radioButtons(
         inputId = "est_scale",
@@ -417,9 +417,19 @@ ui <- page_sidebar(
 
       h3("How to read the estimates"),
       p("Each trait is given as a predicted value with predictive uncertainty. ",
-        "Many traits are on a transformed scale, e.g., log(natural_mortality). ",
-        "The table in the 'ESTIMATES' tab can show them in natural units; for the ",
-        "plots and downloads, back-transform them (e.g., exp()). Pairwise plots ",
+        "Many traits are predicted on the log scale, e.g., log(natural_mortality). ",
+        "The table in the 'ESTIMATES' tab can show two scales:"),
+      tags$ul(
+        tags$li(strong("Natural scale:"), " median with the 95% interval in ",
+                "brackets. Traits predicted on the log scale are back-transformed; ",
+                "all other traits keep their scale."),
+        tags$li(strong("Model scale:"), " estimate (predicted mean) with the ",
+                "standard deviation (SD) in brackets, both on the scale given in ",
+                "the trait name, e.g., log(age_maturity).")
+      ),
+      p("The plots and downloads always use the model scale; back-transform log ",
+        "traits with exp() to get natural units. The units are listed in the ",
+        "'METADATA' tab. Pairwise plots ",
         "show the predicted covariance between traits. For taxa with few or no ",
         "observations the estimates rely mainly on relatives and correlated traits, ",
         "so their uncertainty is larger."),
@@ -452,6 +462,8 @@ ui <- page_sidebar(
 
 ## server ---------------------------------------------------------
 server <- function(input, output, session) {
+
+  observeEvent(input$go_info, nav_select("tabs", "Information"))
 
   ## record ID
   observe({
@@ -491,14 +503,18 @@ server <- function(input, output, session) {
     sort(unique(dplyr::pull(dplyr::distinct(data, taxon), taxon)))
   })
 
+  ## example selection when the app opens, empty after changing the version
+  start_taxa <- example_taxa
   observe({
+    choices <- all_taxa()
     updateSelectizeInput(
       session,
       "taxa",
-      choices = all_taxa(),
-      selected = character(0),
+      choices = choices,
+      selected = intersect(start_taxa, choices),
       server = TRUE
     )
+    start_taxa <<- character(0)
   })
 
   observeEvent(input$remove_all_taxa, {
@@ -519,14 +535,18 @@ server <- function(input, output, session) {
     sort(unique(fishtraitR:::get_trait_names(input$record_id)))
   })
 
+  ## example selection when the app opens, empty after changing the version
+  start_traits <- example_traits
   observe({
+    choices <- all_traits()
     updateSelectizeInput(
       session,
       "traits",
-      choices = all_traits(),
-      selected = character(0),
+      choices = choices,
+      selected = intersect(start_traits, choices),
       server = TRUE
     )
+    start_traits <<- character(0)
   })
 
   observeEvent(input$select_all_traits, {
