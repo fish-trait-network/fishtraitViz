@@ -23,6 +23,7 @@ Imports:
     dplyr,
     reshape2,
     fishtraitR,
+    jsonlite,
     viridisLite
 Remotes:
     fish-trait-network/fishtraitR

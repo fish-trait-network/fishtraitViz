@@ -51,6 +51,28 @@ ui <- page_sidebar(
 
   title = "fishtraitViz",
 
+  ## centered spinner, shown as long as a withProgress() notification is open
+  tags$head(tags$style(HTML("
+    body:has(.shiny-progress-notification)::after {
+      content: '';
+      position: fixed;
+      top: calc(50% - 2rem);
+      left: calc(50% - 2rem);
+      width: 4rem;
+      height: 4rem;
+      box-sizing: border-box;
+      border: 0.4rem solid rgba(0, 0, 0, 0.15);
+      border-top-color: var(--bs-primary);
+      border-radius: 50%;
+      animation: dataset-spin 1s linear infinite;
+      z-index: 2000;
+      pointer-events: none;
+    }
+    @keyframes dataset-spin {
+      to { transform: rotate(360deg); }
+    }
+  "))),  
+
   sidebar = sidebar(
     width = 400,
 
