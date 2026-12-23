@@ -718,6 +718,7 @@
         "phylosem (>= 1.1.4.9000)",
         "numDeriv"
       ],
+      "Remotes": "James-Thorson-NOAA/phylosem@dev",
       "VignetteBuilder": "knitr",
       "Config/testthat/edition": "3",
       "Config/testthat/parallel": "true",
@@ -727,15 +728,16 @@
       "URL": "https://fish-trait-network.github.io/fishtraitR/, https://github.com/fish-trait-network/fishtraitR",
       "BugReports": "https://github.com/fish-trait-network/fishtraitR/issues/",
       "Config/roxygen2/version": "8.1.2",
-      "Author": "James T. Thorson [aut, cre] (ORCID: <https://orcid.org/0000-0001-7415-1010>)",
-      "Maintainer": "James T. Thorson <James.Thorson@noaa.gov>",
       "RemoteType": "github",
-      "Remotes": "James-Thorson-NOAA/phylosem@dev",
-      "RemoteUsername": "fish-trait-network",
+      "RemoteHost": "api.github.com",
       "RemoteRepo": "fishtraitR",
+      "RemoteUsername": "fish-trait-network",
+      "RemotePkgRef": "fish-trait-network/fishtraitR",
       "RemoteRef": "HEAD",
       "RemoteSha": "b95e866a3f1737fc3f045183c5175594f0446a50",
-      "RemoteHost": "api.github.com"
+      "NeedsCompilation": "no",
+      "Author": "James T. Thorson [aut, cre] (ORCID: <https://orcid.org/0000-0001-7415-1010>)",
+      "Maintainer": "James T. Thorson <James.Thorson@noaa.gov>"
     },
     "fontawesome": {
       "Package": "fontawesome",
