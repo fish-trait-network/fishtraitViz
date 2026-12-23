@@ -8,7 +8,8 @@
 ##
 ## x: list with `est` (traits x taxa matrix) and `cov` (traits x traits x taxa
 ##    array), as returned by fishtraitR.
-plot_traits <- function(x, variables = 1, plot_legend = TRUE, legend_cex = 1) {
+## ylab: label of the y axis for a single variable.
+plot_traits <- function(x, variables = 1, ylab = "Distribution for mean") {
   if (all(is.numeric(variables))) {
     variables <- rownames(x$est)[variables]
   }
@@ -16,7 +17,6 @@ plot_traits <- function(x, variables = 1, plot_legend = TRUE, legend_cex = 1) {
             length(variables) %in% 1:2,
             all(variables %in% rownames(x$est)))
 
-  taxa <- dimnames(x$cov)[[3]]
   nj <- dim(x$cov)[[1]]
   ni <- dim(x$cov)[[3]]
   cols <- taxa_cols(ni)
@@ -29,7 +29,7 @@ plot_traits <- function(x, variables = 1, plot_legend = TRUE, legend_cex = 1) {
                 max(mu + 3 * sd, na.rm = TRUE), length.out = 1000)
     yval <- sapply(seq_len(ni), function(i) stats::dnorm(xval, mu[i], sd[i]))
     graphics::matplot(x = xval, y = yval, type = "l", lty = "solid",
-                      col = cols, ylab = "Distribution for mean",
+                      col = cols, ylab = ylab,
                       xlab = variables)
   } else {
     make_ellipse <- function(mu, Sigma, n = 200) {
@@ -51,10 +51,6 @@ plot_traits <- function(x, variables = 1, plot_legend = TRUE, legend_cex = 1) {
     }
   }
 
-  if (isTRUE(plot_legend)) {
-    graphics::legend("topright", fill = cols, legend = taxa, bty = "n",
-                     cex = legend_cex)
-  }
   invisible(NULL)
 }
 
@@ -63,8 +59,8 @@ plot_traits <- function(x, variables = 1, plot_legend = TRUE, legend_cex = 1) {
 ## x: named list with a numeric vector of samples per taxon.
 ## Transparent fill with bar separators for up to 4 taxa, outlines only for more.
 ## log_x: bin and show x on a log axis (labels on the original scale).
-plot_hist <- function(x, main = "", xlab = "", log_x = FALSE, plot_legend = TRUE,
-                      legend_cex = 1, n_breaks = 30) {
+plot_hist <- function(x, main = "", xlab = "", log_x = FALSE,
+                      n_breaks = 30) {
   cols <- taxa_cols(length(x))
   alpha <- if (length(x) <= 4) 0.3 else 0
   fill <- grDevices::adjustcolor(cols, alpha.f = alpha)
@@ -102,11 +98,6 @@ plot_hist <- function(x, main = "", xlab = "", log_x = FALSE, plot_legend = TRUE
     graphics::lines(rep(breaks, each = 2), c(0, rep(h[[i]]$counts, each = 2), 0),
                     col = cols[i], lwd = if (alpha == 0) 2.5 else graphics::par("lwd"))
   }
-  if (isTRUE(plot_legend)) {
-    graphics::legend("topright", fill = if (alpha == 0) cols else fill,
-                     border = cols, legend = names(x),
-                     bty = "n", cex = legend_cex)
-  }
   invisible(NULL)
 }
 
@@ -120,34 +111,59 @@ taxa_cols <- function(n) {
 
 ## Complete figures, used for both the app and the pdf download ----------
 
-## Height in pixels of a figure with n panels in up to 3 columns
-fig_height <- function(n) max(400, ceiling(n / 3) * 400)
+## Height in pixels of the legend above the panels, with up to 4 taxa per row
+legend_height <- function(n_taxa) 20 + 24 * ceiling(n_taxa / 4)
 
-set_panels <- function(n_rows, n_cols, mar = c(5, 5, 3, 2),
-                       oma = c(0, 0, 0, 0)) {
-  graphics::par(mfrow = c(n_rows, n_cols), mar = mar, oma = oma,
+## Height in pixels of a figure with n panels
+fig_height <- function(n_panels, n_taxa, n_cols = 3) {
+  max(1, ceiling(n_panels / n_cols)) * 400 + legend_height(n_taxa)
+}
+
+## Set up the panels with space for the legend at the top. The figures have 72
+## pixels per inch.
+set_panels <- function(n_panels, n_taxa, n_cols = 3, mar = c(5, 5, 1, 2),
+                       left = 0) {
+  n_cols <- min(n_panels, n_cols)
+  graphics::par(mfrow = c(ceiling(n_panels / n_cols), n_cols), mar = mar,
+                omi = c(0, left, legend_height(n_taxa), 0) / 72,
                 cex.axis = 1.3, cex.lab = 1.4, cex.main = 1.4, lwd = 1.5)
+}
+
+## Legend above the panels; has to be called after drawing all panels
+draw_legend <- function(taxa) {
+  graphics::par(fig = c(0, 1, 0, 1), omi = rep(0, 4), mar = rep(0, 4),
+                cex = 1, new = TRUE)
+  graphics::plot.new()
+  graphics::plot.window(c(0, 1), c(0, 1), xaxs = "i", yaxs = "i")
+  args <- list(x = "top", legend = taxa, fill = taxa_cols(length(taxa)),
+               border = NA, bty = "n", ncol = min(length(taxa), 4), cex = 1.4)
+  ## smaller text if long names do not fit
+  width <- do.call(graphics::legend, c(args, plot = FALSE))$rect$w
+  args$cex <- args$cex * min(1, 0.98 / width)
+  do.call(graphics::legend, args)
+  invisible(NULL)
 }
 
 ## Distribution of each trait
 draw_uni <- function(x, traits) {
-  n_cols <- min(length(traits), 3)
-  set_panels(ceiling(length(traits) / n_cols), n_cols)
+  n_cols <- 3
+  set_panels(length(traits), ncol(x$est), n_cols)
   for (i in seq_along(traits)) {
-    plot_traits(x, variables = traits[i], plot_legend = i == 1,
-                legend_cex = 1.5)
+    ## title of the y axis only for the first panel in each row
+    ylab <- if (i %% n_cols == 1) "Distribution for mean" else ""
+    plot_traits(x, variables = traits[i], ylab = ylab)
   }
+  draw_legend(colnames(x$est))
 }
 
 ## Covariance of all pairs of traits
 draw_bi <- function(x, traits) {
   combs <- utils::combn(traits, 2)
-  n_cols <- min(ncol(combs), 3)
-  set_panels(ceiling(ncol(combs) / n_cols), n_cols)
+  set_panels(ncol(combs), ncol(x$est))
   for (i in seq_len(ncol(combs))) {
-    plot_traits(x, variables = combs[, i], plot_legend = i == 1,
-                legend_cex = 1.5)
+    plot_traits(x, variables = combs[, i])
   }
+  draw_legend(colnames(x$est))
 }
 
 ## Histograms of the derived quantities
@@ -156,15 +172,14 @@ draw_bi <- function(x, traits) {
 ## info: data frame with the columns quantity, label and xlab
 draw_derived <- function(samples, info) {
   n_cols <- 2
-  set_panels(ceiling(nrow(info) / n_cols), n_cols, mar = c(5, 1, 3, 2),
-             oma = c(0, 4, 0, 0))
+  set_panels(nrow(info), length(samples), n_cols, mar = c(5, 1, 3, 2),
+             left = 48)
   for (i in seq_len(nrow(info))) {
     plot_hist(lapply(samples, function(x) x[info$quantity[i], ]),
               main = info$label[i],
               xlab = info$xlab[i],
-              log_x = info$quantity[i] == "mature_biomass_per_recruit",
-              plot_legend = i == 1,
-              legend_cex = 1.5)
+              log_x = info$quantity[i] == "mature_biomass_per_recruit")
     if (i %% n_cols == 1) graphics::mtext("Frequency", 2, 3)
   }
+  draw_legend(names(samples))
 }

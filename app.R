@@ -176,7 +176,7 @@ ui <- page_sidebar(
 
     h4("Taxa"),
 
-    p("Select the taxa you are interested in. You can select up to 8 taxa at once; selecting more may affect the app's ability to display the information properly. Note that only the first 100 of the 35000 taxa are initally displayed as options. Start typing a taxon name to search for additional taxa. Use the remove buttons to remove individual selections or the 'Remove all taxa' button below to remove all."),
+    p("Type part of a scientific name to search all 35,000 taxa. The list shows at most 100 matches at a time. You can compare up to 8 taxa."),
 
     selectizeInput(
       inputId = "taxa",
@@ -184,7 +184,7 @@ ui <- page_sidebar(
       choices = NULL,
       multiple = TRUE,
       options = list(
-        placeholder = "Type taxa...",
+        placeholder = "Type a scientific name, e.g. Gadus morhua",
         maxOptions = 100,  ## TODO: 40000 works, but slows everything down... all species can still be found by start typing the name
         maxItems = 8,
         plugins = list("remove_button"),
@@ -198,7 +198,7 @@ ui <- page_sidebar(
 
     h4("Traits"),
 
-    p("Select the traits you are interested in. You can select as many traits as are available in the database. Note that the available traits might differ between database versions. Use the remove buttons to remove individual selections or the buttons below to select all and remove all traits from the selection. Find more information about the traits in the 'METADATA' tab."),
+    p("Choose the traits to show in the table and plots. The available traits can differ between database versions. Units and descriptions are in the 'METADATA' tab."),
 
     selectizeInput(
       inputId = "traits",
@@ -206,7 +206,7 @@ ui <- page_sidebar(
       choices = NULL,
       multiple = TRUE,
       options = list(
-        placeholder = "Type traits...",
+        placeholder = "Choose or type a trait, e.g. age_maturity",
         maxOptions = 100,
         plugins = list("remove_button"),
         create = FALSE
@@ -330,7 +330,7 @@ ui <- page_sidebar(
 
       div(style = "display: flex; justify-content: center;",
           ## same size as the rendered plot, otherwise it is left-aligned
-          plotOutput("plot_derived", width = "1200px", height = "800px"))
+          plotOutput("plot_derived", width = "1200px", height = "auto"))
       
     ),        
 
@@ -667,7 +667,7 @@ server <- function(input, output, session) {
 
     draw_uni(res, input$traits)
 
-  }, height = function() fig_height(length(input$traits)), width = 1200)
+  }, height = function() fig_height(length(input$traits), length(input$taxa)), width = 1200)
 
 
   output$plot_bi <- renderPlot({
@@ -686,7 +686,7 @@ server <- function(input, output, session) {
 
     draw_bi(res, input$traits_bi)
 
-  }, height = function() fig_height(choose(length(input$traits_bi), 2)),
+  }, height = function() fig_height(choose(length(input$traits_bi), 2), length(input$taxa)),
   width = 1200)
 
 
@@ -743,7 +743,8 @@ server <- function(input, output, session) {
 
     draw_derived(derived(), derived_info)
 
-  }, height = 800, width = 1200)
+  }, height = function() fig_height(nrow(derived_info), length(input$taxa), 2),
+  width = 1200)
 
 
   ## traits_env <- get(".traits_env", envir = asNamespace("fishtraitR"))
@@ -787,15 +788,16 @@ server <- function(input, output, session) {
         draw()
       }
       if (length(input$traits) >= 1) {
-        save_pdf("univariate.pdf", fig_height(length(input$traits)),
+        save_pdf("univariate.pdf", fig_height(length(input$traits), length(input$taxa)),
                  function() draw_uni(res, input$traits))
         if (length(input$traits_bi) >= 2) {
           save_pdf("bivariate.pdf",
-                   fig_height(choose(length(input$traits_bi), 2)),
+                   fig_height(choose(length(input$traits_bi), 2), length(input$taxa)),
                    function() draw_bi(res, input$traits_bi))
         }
       }
-      save_pdf("derived_quantities.pdf", 800,
+      save_pdf("derived_quantities.pdf",
+               fig_height(nrow(derived_info), length(taxa), 2),
                function() draw_derived(derived(), derived_info))
 
       writeLines(readme_text(taxa, version_info(input$record_id)),
