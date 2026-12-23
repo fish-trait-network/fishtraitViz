@@ -141,6 +141,52 @@ example_taxa <- c("Gadus morhua", "Clupea harengus")
 example_traits <- c("log(age_maturity)", "log(length_infinity)",
                     "log(natural_mortality)", "log(growth_coefficient)")
 
+## Links to a selection --------------------------------------------
+## ?species=Gadus%20morhua,Clupea%20harengus&traits=age_maturity,phi
+
+## Trait names without log(), for shorter links
+short_trait <- function(x) sub("^log\\((.*)\\)$", "\\1", x)
+
+## Values of a link parameter: NULL if missing, otherwise character vector
+link_values <- function(query, name) {
+  value <- query[[name]]
+  if (is.null(value)) return(NULL)
+  value <- trimws(strsplit(value, ",", fixed = TRUE)[[1]])
+  unique(value[nzchar(value)])
+}
+
+## Find the requested names in choices, ignoring case, underscores and log()
+match_names <- function(requested, choices) {
+  key <- function(x) tolower(gsub("[_ ]+", " ", short_trait(x)))
+  ind <- match(key(requested), key(choices))
+  list(found = unique(choices[ind[!is.na(ind)]]),
+       missing = requested[is.na(ind)])
+}
+
+## Link parameters for a selection
+link_query <- function(taxa, traits) {
+  encode <- function(x) {
+    paste(vapply(x, utils::URLencode, "", reserved = TRUE), collapse = ",")
+  }
+  paste0("?species=", encode(taxa), "&traits=", encode(short_trait(traits)))
+}
+
+## Copies the address of the app with the parameters of the current selection.
+## Shows the link instead if the browser does not allow copying.
+copy_link_js <- "
+  var linkQuery = '';
+  Shiny.addCustomMessageHandler('link_query', function(x) { linkQuery = x; });
+  function copyLink(button) {
+    var url = window.location.origin + window.location.pathname + linkQuery;
+    var show = function() { window.prompt('Copy this link:', url); };
+    if (!navigator.clipboard) { show(); return; }
+    navigator.clipboard.writeText(url).then(function() {
+      button.textContent = 'Link copied';
+      setTimeout(function() { button.textContent = 'Copy link'; }, 2000);
+    }, show);
+  }
+"
+
 
 ## ui -----------------------------------------------------------
 ui <- page_sidebar(
@@ -290,7 +336,7 @@ ui <- page_sidebar(
 
       h3("Bivariate plots"),
 
-      p("Explore the covariance between two traits visually, and optionally compare covariances across different taxa. All pairwise combinations between a maximum of 4 traits can be displayed at once. The covariance matrices can be downloaded in the 'DOWNLOAD' tab."),
+      p("Explore the covariance between two traits visually, and optionally compare covariances across different taxa. All pairwise combinations between a maximum of 4 traits can be displayed at once. The covariance matrices can be downloaded in the 'DOWNLOAD & SHARE' tab."),
 
       selectizeInput(
         inputId = "traits_bi",
@@ -319,7 +365,7 @@ ui <- page_sidebar(
 
       h3("Derived quantities"),
 
-      p("Explore quantities calculated from the predicted growth coefficient, asymptotic weight, age at maturity, natural mortality and phi of each taxon. The trait selection in the sidebar does not affect them. The table shows the estimate at the predicted trait values with a 95% interval in brackets; the histograms show the samples behind the intervals. The table can be downloaded in the 'DOWNLOAD' tab."),
+      p("Explore quantities calculated from the predicted growth coefficient, asymptotic weight, age at maturity, natural mortality and phi of each taxon. The trait selection in the sidebar does not affect them. The table shows the estimate at the predicted trait values with a 95% interval in brackets; the histograms show the samples behind the intervals. The table can be downloaded in the 'DOWNLOAD & SHARE' tab."),
 
       p("Note that the intervals only reflect the uncertainty in the predicted traits, not in the life-history model used to calculate the derived quantities (e.g. its fixed slope of the maturity ogive)."),
 
@@ -335,7 +381,7 @@ ui <- page_sidebar(
     ),        
 
     nav_panel(
-      "Download",
+      "Download & share",
 
       br(),
 
@@ -366,7 +412,18 @@ ui <- page_sidebar(
         condition = "!input.taxa || input.taxa.length == 0",
         p(style = "text-align: center;",
           em("Please select at least one taxa to download the results."))
-      )
+      ),
+
+      br(),
+
+      h3("Share a link"),
+
+      p("Copy a link that opens the app with the current taxa and traits. It always uses the latest database version. See the 'INFORMATION' tab for how to write such links yourself."),
+
+      div(style = "display: flex; justify-content: center;",
+          tags$button("Copy link", type = "button", class = "btn btn-default",
+                      onclick = "copyLink(this)")),
+      tags$script(HTML(copy_link_js))
 
     ),
 
@@ -445,6 +502,13 @@ ui <- page_sidebar(
         "for all fishes. Fish and Fisheries."),
       p("Data: ", uiOutput("version_citation", inline = TRUE)),
 
+      h3("Link to a selection"),
+      p("The 'Copy link' button in the 'DOWNLOAD & SHARE' tab gives a link to the current ",
+        "selection. You can also write links yourself, e.g., to link to a species ",
+        "from another website. Separate several species (up to 8) or traits with ",
+        "commas; traits can be left out:"),
+      tags$pre("?species=Gadus%20morhua,Clupea%20harengus&traits=age_maturity,natural_mortality"),
+
       h3("Use the data in R"),
       p("All estimates, including the full covariance matrices, are available ",
         "through the fishtraitR package:"),
@@ -464,6 +528,14 @@ ui <- page_sidebar(
 server <- function(input, output, session) {
 
   observeEvent(input$go_info, nav_select("tabs", "Information"))
+
+  ## parameters in the link used to open the app
+  query <- parseQueryString(isolate(session$clientData$url_search))
+
+  ## parameters for the 'Copy link' button
+  observe({
+    session$sendCustomMessage("link_query", link_query(input$taxa, input$traits))
+  })
 
   ## record ID
   observe({
@@ -503,17 +575,29 @@ server <- function(input, output, session) {
     sort(unique(dplyr::pull(dplyr::distinct(data, taxon), taxon)))
   })
 
-  ## example selection when the app opens, empty after changing the version
-  start_taxa <- example_taxa
+  ## selection from the link or example when the app opens, empty after
+  ## changing the version
+  start_taxa <- link_values(query, "species")
+  if (is.null(start_taxa)) start_taxa <- example_taxa
   observe({
     choices <- all_taxa()
+    start <- match_names(start_taxa, choices)
     updateSelectizeInput(
       session,
       "taxa",
       choices = choices,
-      selected = intersect(start_taxa, choices),
+      selected = utils::head(start$found, 8),
       server = TRUE
     )
+    if (length(start$missing) > 0) {
+      showNotification(paste("Taxa not found:",
+                             paste(start$missing, collapse = ", ")),
+                       type = "warning", duration = 15)
+    }
+    if (length(start$found) > 8) {
+      showNotification("Only the first 8 taxa in the link are shown.",
+                       type = "warning", duration = 15)
+    }
     start_taxa <<- character(0)
   })
 
@@ -535,17 +619,25 @@ server <- function(input, output, session) {
     sort(unique(fishtraitR:::get_trait_names(input$record_id)))
   })
 
-  ## example selection when the app opens, empty after changing the version
-  start_traits <- example_traits
+  ## selection from the link or example when the app opens, empty after
+  ## changing the version
+  start_traits <- link_values(query, "traits")
+  if (is.null(start_traits)) start_traits <- example_traits
   observe({
     choices <- all_traits()
+    start <- match_names(start_traits, choices)
     updateSelectizeInput(
       session,
       "traits",
       choices = choices,
-      selected = intersect(start_traits, choices),
+      selected = start$found,
       server = TRUE
     )
+    if (length(start$missing) > 0) {
+      showNotification(paste("Traits not found:",
+                             paste(start$missing, collapse = ", ")),
+                       type = "warning", duration = 15)
+    }
     start_traits <<- character(0)
   })
 
