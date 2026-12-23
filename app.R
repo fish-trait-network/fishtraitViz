@@ -171,23 +171,12 @@ ui <- page_sidebar(
 
       h3("Estimates"),
 
-      p("Explore the predicted mean values of selected traits across selected taxa. Traits are shown in rows and taxa in columns. Values are rounded to three decimal places. The shown values can be downloaded as a csv file in the 'DOWNLOAD' tab."),
+      p("Explore the predicted values of selected traits across selected taxa. Traits are shown in rows and taxa in columns. Each cell shows the estimate (predicted mean) with the standard deviation (SD) in brackets, both on the scale given in the trait name, e.g. on the log scale for log(age_maturity). Values are rounded to three decimal places. The shown values can be downloaded as a csv file in the 'DOWNLOAD' tab."),
 
-      div(style = "display: flex; justify-content: center;",
-          tableOutput("est_table"))
-    ),
-
-    nav_panel(
-      "Standard deviations",
-
-      br(),
-
-      h3("Standard deviations"),
-
-      p("Explore the predicted standard deviations of selected traits across selected taxa. Traits are shown in rows and taxa in columns. Values are rounded to three decimal places. The shown values can be downloaded as a csv file in the 'DOWNLOAD' tab."),
-
-      div(style = "display: flex; justify-content: center;",
-          tableOutput("sd_table"))
+      ## scrolls sideways if the table is wider than the window
+      div(style = "overflow-x: auto;",
+          div(style = "width: max-content; margin: 0 auto;",
+              tableOutput("est_table")))
     ),
 
     nav_panel(
@@ -554,7 +543,7 @@ server <- function(input, output, session) {
     cov
   })
 
-  ## estimates table
+  ## table with estimates and SDs: EST (SD)
   output$est_table <- renderTable({
 
     validate(need(length(input$traits) >= 1,
@@ -564,23 +553,10 @@ server <- function(input, output, session) {
                   "Please select at least one taxa to display estimates."))
 
     est <- get_est()
-    est[-1] <- lapply(est[-1], round, digits = 3)
-    est
-  })
-
-
-  ## SD table
-  output$sd_table <- renderTable({
-
-    validate(need(length(input$traits) >= 1,
-                  "Please select at least one trait to display SDs."))
-
-    validate(need(length(input$taxa) >= 1,
-                  "Please select at least one taxa to display SDs."))
-
     sd <- get_sd()
-    sd[-1] <- lapply(sd[-1], round, digits = 3)
-    sd
+    est[-1] <- Map(function(e, s) sprintf("%.3f (%.3f)", e, s),
+                   est[-1], sd[-1])
+    est
   })
 
   ## plots -------------------------------------------------------------
