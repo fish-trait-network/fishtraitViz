@@ -29,8 +29,9 @@ plot_traits <- function(x, variables = 1, ylab = "Distribution for mean") {
                 max(mu + 3 * sd, na.rm = TRUE), length.out = 1000)
     yval <- sapply(seq_len(ni), function(i) stats::dnorm(xval, mu[i], sd[i]))
     graphics::matplot(x = xval, y = yval, type = "l", lty = "solid",
-                      col = cols, ylab = ylab,
-                      xlab = variables)
+                      col = cols, ylab = "", xlab = "")
+    axis_title(trait_label(variables, "model"), "x")
+    axis_title(ylab, "y")
   } else {
     make_ellipse <- function(mu, Sigma, n = 200) {
       theta <- seq(0, 2 * pi, length.out = n)
@@ -43,7 +44,9 @@ plot_traits <- function(x, variables = 1, ylab = "Distribution for mean") {
     }
     xylim <- apply(ellipse_i, MARGIN = 2, FUN = range, na.rm = TRUE)
     plot(1, type = "n", xlim = xylim[, 1], ylim = xylim[, 2],
-         xlab = variables[1], ylab = variables[2])
+         xlab = "", ylab = "")
+    axis_title(trait_label(variables[1], "model"), "x")
+    axis_title(trait_label(variables[2], "model"), "y")
     for (i in seq_len(ni)) {
       graphics::lines(ellipse_i[, , i], col = cols[i])
       graphics::points(x$est[variables[1], i], x$est[variables[2], i],
@@ -52,6 +55,20 @@ plot_traits <- function(x, variables = 1, ylab = "Distribution for mean") {
   }
 
   invisible(NULL)
+}
+
+## Title of the x or y axis, with smaller text if it does not fit in the panel
+axis_title <- function(label, axis) {
+  if (!nzchar(label)) return(invisible(NULL))
+  cex <- graphics::par("cex.lab")
+  available <- 0.95 * graphics::par("fin")[if (axis == "x") 1 else 2]
+  width <- graphics::strwidth(label, units = "inches", cex = cex)
+  cex <- cex * min(1, available / width)
+  if (axis == "x") {
+    graphics::title(xlab = label, cex.lab = cex)
+  } else {
+    graphics::title(ylab = label, cex.lab = cex)
+  }
 }
 
 ## Overlaid histograms, one per taxon, with the same colours as plot_traits.
